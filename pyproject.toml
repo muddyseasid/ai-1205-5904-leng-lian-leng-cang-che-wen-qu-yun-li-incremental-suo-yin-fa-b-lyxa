@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cold-truck-index"
+version = "0.1.0"
+description = "Intercity dual-zone cold-chain reefer capacity incremental index publishing and compressor-fault rollback engine"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+cold-truck-index = "cold_truck_index.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

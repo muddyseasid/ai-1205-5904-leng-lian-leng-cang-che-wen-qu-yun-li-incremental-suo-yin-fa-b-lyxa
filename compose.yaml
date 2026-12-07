@@ -1,0 +1,29 @@
+services:
+  cold-truck-index:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${PORT:-18704}:8000"
+    environment:
+      REEFER_DB_PATH: /app/var/cold_truck.db
+      REEFER_CONFIG_DIR: /app/configs
+      REEFER_DATA_DIR: /app/sample_data
+      REEFER_LOG_DIR: /app/var/journals
+    volumes:
+      - cold_truck_var:/app/var
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).read()",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  cold_truck_var:

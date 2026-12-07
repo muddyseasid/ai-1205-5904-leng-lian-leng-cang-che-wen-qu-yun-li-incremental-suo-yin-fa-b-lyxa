@@ -1,0 +1,27 @@
+{
+  "policy_version": "1.4.0",
+  "wal_pragmas": {
+    "journal_mode": "WAL",
+    "synchronous": "NORMAL",
+    "busy_timeout_ms": 5000
+  },
+  "fault_revocation": {
+    "critical_fault_codes": [
+      "COMP_PRESSURE_DROP",
+      "EVAP_FROST_LOCK",
+      "THERMAL_EXCURSION_HIGH",
+      "DUAL_BULKHEAD_LEAK",
+      "POWER_INVERTER_TRIP"
+    ],
+    "max_freezer_temp_c": -15.0,
+    "max_chiller_temp_c": 4.0,
+    "min_compressor_bar": 8.0,
+    "auto_rollback_on_critical": true,
+    "require_fencing_match": true
+  },
+  "reconcile": {
+    "tolerance_kg": 0.001,
+    "fsync_snapshot": true,
+    "retain_vouchers": 200
+  }
+}

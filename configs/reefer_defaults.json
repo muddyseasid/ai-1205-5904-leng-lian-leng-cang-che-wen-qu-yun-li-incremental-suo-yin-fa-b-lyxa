@@ -1,0 +1,37 @@
+{
+  "service_name": "cold-truck-index",
+  "schema_version": "2026.12",
+  "stream_name": "intercity_reefer_capacity",
+  "thermal_zones": {
+    "FREEZER_M18": {
+      "label": "-18℃深冷冷冻区",
+      "target_temp_c": -18.0,
+      "min_temp_c": -26.0,
+      "max_temp_c": -15.0,
+      "min_compressor_bar": 10.5
+    },
+    "CHILLER_P2": {
+      "label": "0~4℃生鲜冷藏区",
+      "target_temp_c": 2.0,
+      "min_temp_c": 0.0,
+      "max_temp_c": 4.0,
+      "min_compressor_bar": 8.5
+    }
+  },
+  "compaction": {
+    "max_segments_per_tier": 4,
+    "preserve_tombstone_epochs": 16,
+    "reject_overlapping_windows": true
+  },
+  "ranking": {
+    "fusion_method": "hybrid_zscore_rrf",
+    "rrf_k": 60,
+    "lane_weights": {
+      "bm25_corridor": 0.42,
+      "thermal_margin": 0.33,
+      "capacity_proximity": 0.25
+    },
+    "softmax_temperature": 1.0,
+    "top_k_default": 10
+  }
+}
