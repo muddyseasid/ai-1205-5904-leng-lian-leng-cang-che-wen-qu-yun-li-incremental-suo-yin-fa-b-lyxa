@@ -69,6 +69,7 @@ class ReconcileJournalService:
         epoch_ledger: EpochLedgerEntry,
         revoke_ledger: RevokeLedgerEntry,
         write_json_snapshot: bool = True,
+        load_reconciliation: Any | dict[str, Any] | None = None,
     ) -> ReconcileVoucher:
         """Verify four ledgers, save to SQLite WAL, and atomically write JSON snapshot."""
         expected_hash = (
@@ -87,6 +88,7 @@ class ReconcileJournalService:
             revoke_ledger=revoke_ledger,
             expected_config_hash=expected_hash,
             tolerance_kg=self.tolerance_kg,
+            load_reconciliation=load_reconciliation,
         )
         self._vouchers.append(voucher)
 

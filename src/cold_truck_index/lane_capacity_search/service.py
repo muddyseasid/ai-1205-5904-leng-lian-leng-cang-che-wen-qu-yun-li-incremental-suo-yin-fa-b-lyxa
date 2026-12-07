@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Sequence
 
 from cold_truck_index.core.reefer_wal_engine import load_project_config
@@ -95,3 +96,16 @@ class LaneCapacitySearchService:
         """Rank a batch of queries identically to sequential score_single calls."""
         target_snap = snapshot if snapshot is not None else self._index_service.active_snapshot
         return [self.score_single(q, snapshot=target_snap) for q in queries]
+
+    def search_adjacent_shifts(
+        self,
+        query: LaneSearchQuery,
+        radius: int | None = None,
+        snapshot: ZoneInvertedSnapshot | None = None,
+    ) -> LaneSearchResponse:
+        """Run a time-anchored search with same-truck/same-zone adjacent shifts expanded."""
+        overrides: dict[str, Any] = {"include_adjacent_shifts": True}
+        if radius is not None:
+            overrides["adjacent_radius"] = int(radius)
+        adjacent_query = replace(query, **overrides)
+        return self.score_single(adjacent_query, snapshot=snapshot)

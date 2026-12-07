@@ -32,4 +32,11 @@
 - `ingest_ledger`：`accepted_count`、`rejected_count`、`accepted_capacity_kg`
 - `segment_ledger`：`segment_id`、`active_count`、`tombstone_count`、`compacted_available_kg`、`checksum`
 - `epoch_ledger`：`action`、`prev_epoch`、`active_epoch`、`healthy_epoch`、`revision`、`config_hash`
-- `revoke_ledger`：`alarm_id`、`fault_code`、`revoked_keys`、`rollback_target_epoch`、`restored_capacity_kg`
+- `revoke_ledger`：`alarm_id`、`fault_code`、`revoked_keys`、`rollback_target_epoch`、`restored_capacity_kg`、`revoked_load_kg`
+- `load_reconciliation`（班次载重前后对账）：`action`、`before_shift_count`、`after_shift_count`、`before_load_kg`、`after_load_kg`、`net_delta_kg`、`gross_added_kg`、`gross_removed_kg`、`updated_load_delta_kg`、`revoked_load_kg`、`conservation_ok`、`changes[]`（按 `shift_key` 记录 `before_available_kg`/`after_available_kg`/`delta_kg`/`change_kind`）
+
+### 班次键与检索命中扩展字段
+
+- `ReeferDeltaRecord.shift_key`：`truck_id::zone_type@{window_start_iso}/{window_end_iso}`，一个半开运营班次一个文档；`composite_key`（`truck_id::zone_type`）标识同车同温区，用于相邻班次分组与撤单。
+- `LaneCandidateHit` 扩展：`shift_key`、`window_start`、`window_end`、`departure_at`、`adjacent`、`adjacency_relation`（`ON_TIME`/`PREVIOUS_SHIFT`/`NEXT_SHIFT`）、`adjacency_distance`。
+- `ZoneInvertedSnapshot` 扩展：`doc_freq` 为班次文档口径（`df <= active_doc_count`），`vehicle_doc_freq`/`vehicle_doc_count` 为车-温区计权口径。

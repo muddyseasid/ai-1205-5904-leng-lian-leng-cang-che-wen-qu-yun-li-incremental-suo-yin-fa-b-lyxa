@@ -29,3 +29,5 @@ target/
 *.o
 *.obj
 .DS_Store
+# Local runtime state (SQLite WAL + atomic journal JSON) when run outside Docker
+/var/

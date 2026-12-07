@@ -45,6 +45,8 @@ ROUTE_TABLE = [
     {"method": "POST", "path": "/api/v1/reefer/fault/revoke", "summary": "Process compressor fault alarm and rollback"},
     {"method": "POST", "path": "/api/v1/reefer/search", "summary": "Single or batch multi-lane reefer capacity search"},
     {"method": "GET", "path": "/api/v1/reefer/generations", "summary": "Inspect WAL generation pointer, snapshots, and vouchers"},
+    {"method": "GET", "path": "/api/v1/reefer/shift-stats", "summary": "Per-time-period shift supply statistics and weighting diagnostics"},
+    {"method": "GET", "path": "/api/v1/reefer/shifts", "summary": "List active shifts with truck/zone/window identity"},
 ]
 
 
@@ -176,15 +178,75 @@ class ReeferRuntimeContainer:
     def _parse_query(item: dict[str, Any], idx: int) -> LaneSearchQuery:
         raw_kw = item.get("keywords") or []
         keywords = tuple(str(k) for k in raw_kw) if isinstance(raw_kw, list) else (str(raw_kw),)
+        dispatch_at = str(item["dispatch_at"]) if item.get("dispatch_at") else None
+
+        # Adjacent-shift expansion accepts several vocabulary aliases. A time-anchored
+        # query surfaces same-truck/same-zone neighboring shifts by default so the route
+        # interface can always answer "find the adjacent shifts"; callers may disable
+        # it explicitly with any of the boolean aliases set to false.
+        flag_keys = (
+            "include_adjacent_shifts",
+            "include_adjacent",
+            "adjacent_shifts",
+            "with_adjacent",
+            "include_neighbor_shifts",
+            "include_neighbors",
+            "expand_adjacent",
+            "expand_adjacent_shifts",
+            "show_adjacent",
+            "adjacent",
+        )
+        adjacency_flag: bool | None = None
+        for key in flag_keys:
+            if key in item and item[key] is not None:
+                adjacency_flag = bool(item[key])
+                break
+        if adjacency_flag is None:
+            adjacency_flag = dispatch_at is not None
+
+        radius_keys = (
+            "adjacent_radius",
+            "adjacent_shift_radius",
+            "neighbor_radius",
+            "shift_radius",
+            "adjacent_depth",
+            "adjacent_limit",
+            "max_adjacent_shifts",
+        )
+        radius = 1
+        for key in radius_keys:
+            if item.get(key) is not None:
+                try:
+                    radius = int(item[key])
+                except (TypeError, ValueError):
+                    radius = 1
+                break
+
         return LaneSearchQuery(
             query_id=str(item.get("query_id") or f"q-{idx:03d}"),
             corridor=str(item["corridor"]) if item.get("corridor") else None,
             zone_type=str(item["zone_type"]) if item.get("zone_type") else None,
             min_capacity_kg=float(item.get("min_capacity_kg", 0.0)),
-            dispatch_at=str(item["dispatch_at"]) if item.get("dispatch_at") else None,
+            dispatch_at=dispatch_at,
             keywords=keywords,
             top_k=int(item.get("top_k", 10)),
+            include_adjacent_shifts=adjacency_flag,
+            adjacent_radius=radius,
         )
+
+    def shift_statistics(self) -> dict[str, Any]:
+        """Per-period shift supply statistics for the active generation."""
+        with self.lock:
+            return self.index_service.shift_statistics()
+
+    def list_shifts(
+        self,
+        zone_type: str | None = None,
+        corridor: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List active shifts in the active generation."""
+        with self.lock:
+            return self.index_service.list_shifts(zone_type=zone_type, corridor=corridor)
 
     def status_snapshot(self) -> dict[str, Any]:
         """Return WAL pointer, module config_hashes, generations, and vouchers."""
@@ -201,6 +263,7 @@ class ReeferRuntimeContainer:
                 "generations": self.pointer_service.list_generations(limit=20),
                 "recent_vouchers": self.reconcile_service.list_vouchers(limit=10),
                 "recent_revokes": self.revoke_service.list_revoke_orders(limit=10),
+                "shift_statistics": self.index_service.shift_statistics(),
             }
 
 
@@ -252,6 +315,31 @@ def make_handler_class(container: ReeferRuntimeContainer) -> type[BaseHTTPReques
                 return
             if path == "/api/v1/reefer/generations":
                 self._send_json(HTTPStatus.OK, container.status_snapshot())
+                return
+            if path == "/api/v1/reefer/shift-stats":
+                query = urlparse(self.path).query
+                params = dict(pair.split("=", 1) for pair in query.split("&") if "=" in pair)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "shift_statistics": container.shift_statistics(),
+                        "zone_type": params.get("zone_type"),
+                        "corridor": params.get("corridor"),
+                    },
+                )
+                return
+            if path == "/api/v1/reefer/shifts":
+                query = urlparse(self.path).query
+                params = dict(pair.split("=", 1) for pair in query.split("&") if "=" in pair)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "shifts": container.list_shifts(
+                            zone_type=params.get("zone_type"),
+                            corridor=params.get("corridor"),
+                        )
+                    },
+                )
                 return
             self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Route not found: {path}"})
 

@@ -13,6 +13,7 @@ from cold_truck_index.reefer_reconcile_log.contracts import (
     RevokeLedgerEntry,
     SegmentLedgerEntry,
 )
+from cold_truck_index.reefer_reconcile_log.load_reconcile import reconcile_load_between
 from cold_truck_index.reefer_reconcile_log.service import ReconcileJournalService
 from cold_truck_index.reefer_segment_pack.contracts import ImmutableSegment
 from cold_truck_index.reefer_segment_pack.service import ReeferSegmentPackService
@@ -69,6 +70,22 @@ class GenPointerSwitchService:
                 )
         return acks
 
+    def _generation_records(self, epoch_id: int) -> tuple[Any, ...]:
+        """Return active segment records (objects or WAL dicts) for a generation.
+
+        Prefers the in-memory packed segment; falls back to the WAL snapshot payload
+        so load reconciliation also works after a container restart.
+        """
+        if epoch_id <= 0:
+            return ()
+        segment = self.segment_service.get_segment(epoch_id)
+        if segment is not None:
+            return tuple(segment.records)
+        payload = self.catalog.load_snapshot_payload(epoch_id)
+        if payload is None:
+            return ()
+        return tuple(payload.get("segment", {}).get("records", ()))
+
     def publish_generation(
         self,
         ingest_result: DeltaBatchResult,
@@ -122,6 +139,12 @@ class GenPointerSwitchService:
 
         acks = self._broadcast_config_hash(new_epoch, config_hash)
 
+        load_reconciliation = reconcile_load_between(
+            before_records=self._generation_records(pointer.current_epoch),
+            after_records=segment.records,
+            action="PUBLISH",
+        )
+
         voucher = self.reconcile_service.record_voucher(
             indexed_doc_count=snapshot.active_doc_count,
             indexed_capacity_kg=snapshot.total_available_kg,
@@ -151,7 +174,9 @@ class GenPointerSwitchService:
                 revoked_keys=(),
                 rollback_target_epoch=None,
                 restored_capacity_kg=0.0,
+                revoked_load_kg=0.0,
             ),
+            load_reconciliation=load_reconciliation,
         )
 
         return GenerationSwitchReceipt(
@@ -167,6 +192,11 @@ class GenPointerSwitchService:
             broadcast_acks=acks,
             voucher_id=voucher.voucher_id,
             reconciled=voucher.reconciled,
+            load_before_kg=load_reconciliation.before_load_kg,
+            load_after_kg=load_reconciliation.after_load_kg,
+            net_load_delta_kg=load_reconciliation.net_delta_kg,
+            revoked_load_kg=load_reconciliation.revoked_load_kg,
+            load_reconciliation=load_reconciliation.to_dict(),
         )
 
     def rollback_generation(
@@ -220,6 +250,13 @@ class GenPointerSwitchService:
 
         acks = self._broadcast_config_hash(new_epoch, config_hash)
 
+        load_reconciliation = reconcile_load_between(
+            before_records=self._generation_records(pointer.current_epoch),
+            after_records=segment.records,
+            action="ROLLBACK",
+            revoked_keys=revoked_keys,
+        )
+
         voucher = self.reconcile_service.record_voucher(
             indexed_doc_count=snapshot.active_doc_count,
             indexed_capacity_kg=snapshot.total_available_kg,
@@ -249,7 +286,9 @@ class GenPointerSwitchService:
                 revoked_keys=revoked_keys,
                 rollback_target_epoch=target_healthy_epoch,
                 restored_capacity_kg=segment.total_available_kg,
+                revoked_load_kg=load_reconciliation.revoked_load_kg,
             ),
+            load_reconciliation=load_reconciliation,
         )
 
         return GenerationSwitchReceipt(
@@ -265,6 +304,11 @@ class GenPointerSwitchService:
             broadcast_acks=acks,
             voucher_id=voucher.voucher_id,
             reconciled=voucher.reconciled,
+            load_before_kg=load_reconciliation.before_load_kg,
+            load_after_kg=load_reconciliation.after_load_kg,
+            net_load_delta_kg=load_reconciliation.net_delta_kg,
+            revoked_load_kg=load_reconciliation.revoked_load_kg,
+            load_reconciliation=load_reconciliation.to_dict(),
         )
 
     def list_generations(self, limit: int = 20) -> list[dict[str, Any]]:

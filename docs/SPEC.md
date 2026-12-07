@@ -32,7 +32,20 @@
 - `POST /api/v1/reefer/delta/publish`：提交 `deltas` 数组与可选 `expected_epoch`，返回发布回执（乐观锁冲突返回 HTTP `409`）。
 - `POST /api/v1/reefer/fault/revoke`：提交压缩机告警与 `expected_epoch`，执行撤单回滚并返回处置单（Fencing 冲突返回 HTTP `409`）。
 - `POST /api/v1/reefer/search`：执行单条或 `queries` 批量多路召回打分检索。
-- `GET /api/v1/reefer/generations`：查看当前指针、各世代快照状态、各模块 `config_hash` 及最近对账凭证。
+- `GET /api/v1/reefer/generations`：查看当前指针、各世代快照状态、各模块 `config_hash`、最近对账凭证与 `shift_statistics` 分班统计。
+- `GET /api/v1/reefer/shift-stats`：按发车时段（夜间/早班/午班/下午/晚班）汇总班次数、车辆数、载重，并给出词频计权口径诊断。
+- `GET /api/v1/reefer/shifts`：列出当前世代全部班次（`shift_key`、车、温区、线路、半开窗、载重）。
+
+#### 班次身份与相邻班次检索
+
+- 班次文档键 `shift_key = truck_id::zone_type@[window_start/window_end)`；`composite_key = truck_id::zone_type` 仍用于 Tombstone 水位线与故障撤单分组。同一批发布的早班（如 `06:00-12:00`）与午班（`12:00-18:00`）是两个独立文档，在各自发车时刻（半开窗口内含）均可命中。
+- 检索请求支持 `dispatch_at` 时间锚点；带时间锚点的请求默认展开同车同温区的相邻班次（可用 `include_adjacent_shifts=false` 关闭，兼容别名 `include_adjacent` / `adjacent_shifts` / `with_adjacent`；半径 `adjacent_radius` 及别名 `adjacent_shift_radius` / `neighbor_radius`）。命中项带 `shift_key`、`window_start`、`window_end`、`adjacent`、`adjacency_relation`（`ON_TIME` / `PREVIOUS_SHIFT` / `NEXT_SHIFT`）、`adjacency_distance`；响应另含 `anchor_count`、`adjacent_count` 与 `adjacent_hits`。排序时覆盖发车时刻的锚点班次优先于相邻扩展班次，组内仍按融合分排序。
+- 计权口径不变式：倒排以班次为文档 corpus（`doc_freq` 按去重文档计数），任何词满足 `doc_freq[term] <= active_doc_count`；快照同时提供车-温区口径 `vehicle_doc_freq` / `vehicle_doc_count`（同一辆车密集排班只计一个计权文档），BM25 内对 `df` 再做 `min(df, N)` 钳制，杜绝 `df > N` 导致的负 IDF 排序失真。
+
+#### 载重变动对账（`load_reconciliation`）
+
+- 每张发布/撤单凭证与回执/处置单均携带 `load_reconciliation`：以 `shift_key` 对齐变动前后世代的在役班次载重，给出 `before_load_kg` / `after_load_kg` / `net_delta_kg`（及 `load_before_kg` 等别名）、`gross_added_kg`、`gross_removed_kg`、`updated_load_delta_kg`、`revoked_load_kg` 与逐班次 `changes`（`LOAD_UPDATE` 改载 / `SHIFT_ADDED` / `SHIFT_REMOVED` / `FAULT_REVOKED`），并校验 `net = 新增 - 移除 + 改载净变` 的守恒关系。
+- 因此同窗口 newer UPSERT 的改载净增减（如 `8000 -> 6200` 为 `-1800`）与故障撤单造成的净减少（变动前后载重之差）都可直接从凭证核出；发布凭证与撤单凭证通过 `epoch_ledger` 的 `prev_epoch/active_epoch`、`voucher_id` 与告警 `alarm_id` 串联对账。
 
 ### CLI 子命令（`src/cold_truck_index/cli.py`）
 

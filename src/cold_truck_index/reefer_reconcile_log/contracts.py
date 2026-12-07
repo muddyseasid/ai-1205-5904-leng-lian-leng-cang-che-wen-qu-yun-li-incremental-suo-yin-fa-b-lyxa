@@ -73,6 +73,7 @@ class RevokeLedgerEntry:
     revoked_keys: tuple[str, ...] = ()
     rollback_target_epoch: int | None = None
     restored_capacity_kg: float = 0.0
+    revoked_load_kg: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -81,6 +82,7 @@ class RevokeLedgerEntry:
             "revoked_keys": list(self.revoked_keys),
             "rollback_target_epoch": self.rollback_target_epoch,
             "restored_capacity_kg": round(self.restored_capacity_kg, 3),
+            "revoked_load_kg": round(self.revoked_load_kg, 3),
         }
 
 
@@ -100,6 +102,7 @@ class ReconcileVoucher:
     reconciled: bool
     discrepancies: tuple[str, ...] = field(default_factory=tuple)
     created_at: str = ""
+    load_reconciliation: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize complete voucher for WAL and atomic JSON persistence."""
@@ -116,4 +119,6 @@ class ReconcileVoucher:
             "reconciled": self.reconciled,
             "discrepancies": list(self.discrepancies),
             "created_at": self.created_at,
+            "load_reconciliation": dict(self.load_reconciliation),
+            "load_ledger": dict(self.load_reconciliation),
         }

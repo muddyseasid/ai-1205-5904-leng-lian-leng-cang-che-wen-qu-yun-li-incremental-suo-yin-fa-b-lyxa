@@ -17,6 +17,42 @@ class LaneSearchQuery:
     dispatch_at: str | None = None
     keywords: tuple[str, ...] = ()
     top_k: int = 10
+    # Adjacent-shift retrieval: when a dispatch time anchors the query, expand the
+    # covering shift(s) with the immediate neighboring shifts of the same truck+zone.
+    include_adjacent_shifts: bool = False
+    adjacent_radius: int = 1
+    # Compatibility aliases accepted from raw API payloads / direct construction.
+    include_adjacent: bool | None = None
+    adjacent_shifts: bool | None = None
+    with_adjacent: bool | None = None
+    include_neighbor_shifts: bool | None = None
+    adjacent_shift_radius: int | None = None
+    neighbor_radius: int | None = None
+
+    def __post_init__(self) -> None:
+        """Normalize boolean/radius aliases onto the canonical fields."""
+        flag = bool(self.include_adjacent_shifts)
+        for alias in (
+            self.include_adjacent,
+            self.adjacent_shifts,
+            self.with_adjacent,
+            self.include_neighbor_shifts,
+        ):
+            if alias is not None:
+                flag = flag or bool(alias)
+        radius = int(self.adjacent_radius)
+        for alias_radius in (self.adjacent_shift_radius, self.neighbor_radius):
+            if alias_radius is not None:
+                radius = max(radius, int(alias_radius))
+        radius = max(0, min(radius, 10))
+        # frozen dataclass: mutate via object.__setattr__
+        object.__setattr__(self, "include_adjacent_shifts", flag)
+        object.__setattr__(self, "adjacent_radius", radius)
+
+    @property
+    def adjacency_enabled(self) -> bool:
+        """True when adjacent-shift expansion is requested."""
+        return bool(self.include_adjacent_shifts)
 
 
 @dataclass(frozen=True)
@@ -38,6 +74,15 @@ class LaneCandidateHit:
     rrf_fusion: float
     final_score: float
     softmax_prob: float
+    # Shift scheduling identity and adjacency annotation (defaults keep old constructors
+    # and serialized payloads backward compatible).
+    shift_key: str = ""
+    window_start: str = ""
+    window_end: str = ""
+    dispatch_departure_at: str = ""
+    adjacent: bool = False
+    adjacency_relation: str = "ON_TIME"
+    adjacency_distance: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize ranked hit into JSON-safe dictionary."""
@@ -57,6 +102,13 @@ class LaneCandidateHit:
             "rrf_fusion": round(self.rrf_fusion, 6),
             "final_score": round(self.final_score, 6),
             "softmax_prob": round(self.softmax_prob, 6),
+            "shift_key": self.shift_key,
+            "window_start": self.window_start,
+            "window_end": self.window_end,
+            "departure_at": self.dispatch_departure_at or self.window_start,
+            "adjacent": self.adjacent,
+            "adjacency_relation": self.adjacency_relation,
+            "adjacency_distance": self.adjacency_distance,
         }
 
 
@@ -72,6 +124,9 @@ class LaneSearchResponse:
     degraded: bool = False
     degrade_reason: str | None = None
     softmax_sum: float = 0.0
+    anchor_count: int = 0
+    adjacent_count: int = 0
+    adjacent_hits: tuple[LaneCandidateHit, ...] = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize response for CLI and HTTP API."""
@@ -81,8 +136,11 @@ class LaneSearchResponse:
             "config_hash": self.config_hash,
             "total_candidates": self.total_candidates,
             "hit_count": len(self.hits),
+            "anchor_count": self.anchor_count,
+            "adjacent_count": self.adjacent_count,
             "degraded": self.degraded,
             "degrade_reason": self.degrade_reason,
             "softmax_sum": round(self.softmax_sum, 6),
             "hits": [hit.to_dict() for hit in self.hits],
+            "adjacent_hits": [hit.to_dict() for hit in self.adjacent_hits],
         }

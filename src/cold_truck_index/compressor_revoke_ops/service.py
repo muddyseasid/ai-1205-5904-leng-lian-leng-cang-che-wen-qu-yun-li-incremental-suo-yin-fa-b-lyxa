@@ -108,6 +108,11 @@ class CompressorRevokeService:
             voucher_id=receipt.voucher_id,
             status="ROLLED_BACK",
             created_at=utc_now_iso(),
+            load_before_kg=receipt.load_before_kg,
+            load_after_kg=receipt.load_after_kg,
+            net_load_delta_kg=receipt.net_load_delta_kg,
+            revoked_load_kg=receipt.revoked_load_kg,
+            load_reconciliation=dict(receipt.load_reconciliation),
         )
         self._persist_order(order)
         return order

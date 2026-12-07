@@ -7,7 +7,14 @@ from typing import Iterable
 from cold_truck_index.reefer_delta_ingest.contracts import ReeferDeltaRecord
 
 from .contracts import IndexedReeferDoc, ZoneInvertedSnapshot
-from .zone_inverted import build_zone_inverted_snapshot, intersect_postings, tokenize_lane_text
+from .zone_inverted import (
+    build_shift_supply_statistics,
+    build_zone_inverted_snapshot,
+    find_adjacent_shifts,
+    intersect_postings,
+    list_shift_documents,
+    tokenize_lane_text,
+)
 
 
 class StaleGenerationSyncError(RuntimeError):
@@ -104,3 +111,63 @@ class ThermalZoneIndexService:
     def tokenize_query(text: str) -> tuple[str, ...]:
         """Tokenize search keywords consistently with document indexing."""
         return tokenize_lane_text(text)
+
+    def shift_statistics(self) -> dict[str, object]:
+        """Return per-time-period supply statistics and weighting-caliber diagnostics."""
+        return build_shift_supply_statistics(self._active_snapshot)
+
+    def list_shifts(
+        self,
+        zone_type: str | None = None,
+        corridor: str | None = None,
+    ) -> list[dict[str, object]]:
+        """List all active shift documents in the active snapshot."""
+        return list_shift_documents(self._active_snapshot, zone_type=zone_type, corridor=corridor)
+
+    def query_adjacent_shifts(
+        self,
+        doc_key: str,
+        radius: int = 1,
+        zone_type: str | None = None,
+        corridor: str | None = None,
+        min_capacity_kg: float = 0.0,
+        expected_config_hash: str | None = None,
+    ) -> list[dict[str, object]]:
+        """Find neighboring shifts of the same truck and temperature zone.
+
+        Each returned item contains the shift document plus ``relation``
+        (``PREVIOUS_SHIFT``/``NEXT_SHIFT``) and positional ``distance``.
+        """
+        if (
+            expected_config_hash is not None
+            and self._active_snapshot.config_hash != expected_config_hash
+        ):
+            raise StaleGenerationSyncError(
+                f"Active snapshot hash={self._active_snapshot.config_hash} "
+                f"diverged from expected={expected_config_hash}"
+            )
+        neighbors = find_adjacent_shifts(
+            self._active_snapshot,
+            doc_key=doc_key,
+            radius=radius,
+            zone_type=zone_type,
+            corridor=corridor,
+            min_capacity_kg=min_capacity_kg,
+        )
+        return [
+            {
+                "doc_key": doc.doc_key,
+                "shift_key": doc.shift_key,
+                "composite_key": doc.composite_key,
+                "truck_id": doc.record.truck_id,
+                "plate_no": doc.record.plate_no,
+                "corridor": doc.record.corridor,
+                "zone_type": doc.record.zone_type,
+                "available_kg": round(doc.record.available_kg, 3),
+                "window_start": doc.record.window.start_iso,
+                "window_end": doc.record.window.end_iso,
+                "relation": relation,
+                "distance": distance,
+            }
+            for doc, relation, distance in neighbors
+        ]

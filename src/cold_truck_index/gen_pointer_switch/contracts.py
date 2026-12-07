@@ -47,6 +47,11 @@ class GenerationSwitchReceipt:
     broadcast_acks: tuple[dict[str, Any], ...] = field(default_factory=tuple)
     voucher_id: str = ""
     reconciled: bool = True
+    load_before_kg: float = 0.0
+    load_after_kg: float = 0.0
+    net_load_delta_kg: float = 0.0
+    revoked_load_kg: float = 0.0
+    load_reconciliation: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize generation switch receipt."""
@@ -63,6 +68,12 @@ class GenerationSwitchReceipt:
             "broadcast_acks": list(self.broadcast_acks),
             "voucher_id": self.voucher_id,
             "reconciled": self.reconciled,
+            "load_before_kg": round(self.load_before_kg, 3),
+            "load_after_kg": round(self.load_after_kg, 3),
+            "net_load_delta_kg": round(self.net_load_delta_kg, 3),
+            "revoked_load_kg": round(self.revoked_load_kg, 3),
+            "load_reconciliation": dict(self.load_reconciliation),
+            "load_ledger": dict(self.load_reconciliation),
         }
 
 

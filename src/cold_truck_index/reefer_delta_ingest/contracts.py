@@ -77,8 +77,26 @@ class ReeferDeltaRecord:
 
     @property
     def composite_key(self) -> str:
-        """Unique key per truck and thermal compartment."""
+        """Unique key per truck and thermal compartment (vehicle-zone weighting unit)."""
         return f"{self.truck_id}::{self.zone_type}"
+
+    @property
+    def shift_key(self) -> str:
+        """Unique key for one dispatched shift: same truck + zone + one half-open window.
+
+        Two adjacent shifts of the same truck/zone (e.g. an early and a noon departure
+        published in one batch) share ``composite_key`` but differ in ``shift_key``,
+        so the inverted index can hold and retrieve every shift independently.
+        """
+        return (
+            f"{self.truck_id}::{self.zone_type}"
+            f"@{self.window.start_iso}/{self.window.end_iso}"
+        )
+
+    @property
+    def shift_id(self) -> str:
+        """Compact human-readable shift identifier built from event and window start."""
+        return f"{self.event_id}@{self.window.start_iso}"
 
     @property
     def is_tombstone(self) -> bool:

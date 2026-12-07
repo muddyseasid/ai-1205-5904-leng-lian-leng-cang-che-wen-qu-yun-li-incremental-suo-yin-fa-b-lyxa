@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from cold_truck_index.core.reefer_wal_engine import utc_now_iso
 
 from .contracts import (
@@ -72,6 +74,7 @@ def build_reconcile_voucher(
     revoke_ledger: RevokeLedgerEntry,
     expected_config_hash: str,
     tolerance_kg: float = 0.001,
+    load_reconciliation: Any | dict[str, Any] | None = None,
 ) -> ReconcileVoucher:
     """Construct and validate a ReconcileVoucher."""
     ok, discrepancies = verify_four_ledgers(
@@ -84,6 +87,22 @@ def build_reconcile_voucher(
         expected_config_hash=expected_config_hash,
         tolerance_kg=tolerance_kg,
     )
+    if load_reconciliation is None:
+        load_payload: dict[str, Any] = {}
+    elif hasattr(load_reconciliation, "to_dict"):
+        load_payload = dict(load_reconciliation.to_dict())
+    else:
+        load_payload = dict(load_reconciliation)
+
+    # The before/after load math must be internally conservative: net == additions
+    # - removals + matched updates. A broken payload must not silently vouch.
+    if load_payload and not load_payload.get("conservation_ok", True):
+        discrepancies.append(
+            "load_reconciliation conservation broken: "
+            f"net={load_payload.get('net_delta_kg')} does not match before/after totals"
+        )
+        ok = False
+
     return ReconcileVoucher(
         voucher_id=voucher_id,
         epoch_id=epoch_ledger.active_epoch,
@@ -97,4 +116,5 @@ def build_reconcile_voucher(
         reconciled=ok,
         discrepancies=discrepancies,
         created_at=utc_now_iso(),
+        load_reconciliation=load_payload,
     )

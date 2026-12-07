@@ -63,6 +63,11 @@ class FaultRevokeOrder:
     voucher_id: str
     status: str
     created_at: str
+    load_before_kg: float = 0.0
+    load_after_kg: float = 0.0
+    net_load_delta_kg: float = 0.0
+    revoked_load_kg: float = 0.0
+    load_reconciliation: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize revocation order for API, CLI, and WAL storage."""
@@ -81,4 +86,10 @@ class FaultRevokeOrder:
             "voucher_id": self.voucher_id,
             "status": self.status,
             "created_at": self.created_at,
+            "load_before_kg": round(self.load_before_kg, 3),
+            "load_after_kg": round(self.load_after_kg, 3),
+            "net_load_delta_kg": round(self.net_load_delta_kg, 3),
+            "revoked_load_kg": round(self.revoked_load_kg, 3),
+            "load_reconciliation": dict(self.load_reconciliation),
+            "load_ledger": dict(self.load_reconciliation),
         }
